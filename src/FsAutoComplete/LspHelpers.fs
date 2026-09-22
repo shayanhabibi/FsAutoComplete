@@ -676,6 +676,10 @@ type TestRunRequest =
   {
     LimitToProjects: FilePath list option
     TestCaseFilter: string option
+    /// Names the tests to run on Microsoft.Testing.Platform, by the uid each was discovered
+    /// under. Absent runs every test of the projects being run. A platform runs only the uids it
+    /// recognises, so a client need not say which project a uid came from.
+    TestUids: string array option
     AttachDebugger: bool
   }
 

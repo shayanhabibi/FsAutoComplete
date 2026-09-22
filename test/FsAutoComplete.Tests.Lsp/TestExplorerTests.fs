@@ -184,6 +184,7 @@ let tests createServer =
               {
                 LimitToProjects = None
                 TestCaseFilter = None
+                TestUids = None
                 AttachDebugger = false
               }
 

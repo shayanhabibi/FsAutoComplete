@@ -21,6 +21,9 @@
   <Project Path="benchmarks/benchmarks.fsproj" />
   <Project Path="src/FsAutoComplete.Core/FsAutoComplete.Core.fsproj" />
   <Project Path="src/FsAutoComplete/FsAutoComplete.fsproj" />
+  <Project Path="src/FsAutoComplete.TestingPlatform.Client.Protocol/FsAutoComplete.TestingPlatform.Client.Protocol.csproj" />
+  <Project Path="src/FsAutoComplete.TestingPlatform.Client/FsAutoComplete.TestingPlatform.Client.fsproj" />
+
   <Properties Name="MonoDevelopProperties">
     <Property Name="StartupItem" Value="FsAutoComplete\FsAutoComplete.fsproj" />
   </Properties>

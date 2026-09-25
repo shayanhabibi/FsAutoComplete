@@ -6,7 +6,8 @@ type TestFileRange = { StartLine: int; EndLine: int }
 
 type TestItem =
   {
-    /// Distinguishes this node from every other node reported by the server.
+    /// Distinguishes this node from every other node reported by the server. Issued by the server
+    /// and opaque to clients; see `TestId`.
     Id: string
     /// The `Id` of the node one level up, or `None` at the root of a project.
     ParentId: string option
@@ -61,9 +62,11 @@ type TestIdTarget =
   | Group of key: string
 
 type ParsedTestId =
-  { ProjectFilePath: string
+  {
+    ProjectFilePath: string
     TargetFramework: string
-    Target: TestIdTarget }
+    Target: TestIdTarget
+  }
 
 /// Test ids are issued by the server and opaque to clients. An id names its own project,
 /// target framework and platform so a run can be routed without a lookup, and is derived from
@@ -159,9 +162,11 @@ module TestId =
       match unescape projFilePath |> nonEmpty "project", unescape targetFramework, target with
       | Ok projFilePath, Ok targetFramework, Ok target ->
         Ok
-          { ProjectFilePath = projFilePath
+          {
+            ProjectFilePath = projFilePath
             TargetFramework = targetFramework
-            Target = target }
+            Target = target
+          }
       | Error e, _, _
       | _, Error e, _
       | _, _, Error e -> Error $"Malformed test id '{id}': {e}"
@@ -169,11 +174,6 @@ module TestId =
     | _ -> Error $"Malformed test id '{id}': expected five '|'-separated fields"
 
 module TestItem =
-  /// Unique within a server session: a name repeated across projects or target frameworks
-  /// yields a different id per project and framework.
-  let idOf (projFilePath: string) (targetFramework: string) (fullName: string) =
-    $"{projFilePath}|{targetFramework}|{fullName}"
-
   /// The name that identifies a single test case. xUnit and MSTest report every case of a
   /// parameterised test under one fully-qualified name and vary only the display name, so the
   /// case data is appended to keep the cases apart.
@@ -209,7 +209,7 @@ module TestItem =
       fullNameWithParameterisedCases (string testCase.ExecutorUri) testCase.FullyQualifiedName testCase.DisplayName
 
     {
-      Id = idOf projFilePath targetFramework fullName
+      Id = TestId.ofVsTestCase projFilePath targetFramework testCase
       ParentId = None
       IsLeaf = true
       FullName = fullName
@@ -240,8 +240,6 @@ module TestItem =
     (targetFramework: string)
     (node: FsAutoComplete.TestingPlatform.Client.TestNodeUpdate)
     : TestItem =
-    let idOfUid = idOf projFilePath targetFramework
-
     let range (location: FsAutoComplete.TestingPlatform.Client.SourceLocation) =
       location.LineStart
       |> Option.map (fun startLine ->
@@ -254,53 +252,12 @@ module TestItem =
       node.NodeType <> Some FsAutoComplete.TestingPlatform.Client.NodeType.Group
 
     {
-      Id = idOfUid node.Uid
+      Id = TestId.ofMtpNode projFilePath targetFramework node
+      // Only a group can have children, so a parent is always addressed as one.
       ParentId =
         node.ParentUid
         |> Option.filter (String.IsNullOrEmpty >> not)
-        |> Option.map idOfUid
-      IsLeaf = isLeaf
-      FullName = node.DisplayName |> Option.defaultValue node.Uid
-      DisplayName = node.DisplayName |> Option.defaultValue node.Uid
-      ExecutorUri = mtpExecutorUri
-      PlatformUid = (if isLeaf then Some node.Uid else None)
-      ProjectFilePath = projFilePath
-      TargetFramework = targetFramework
-      CodeFilePath = node.Location |> Option.map _.File
-      CodeLocationRange = node.Location |> Option.bind range
-    }
-
-  /// Stands in for the VSTest adapter uri on a platform that reports its own tree, where no
-  /// adapter-specific name breakdown applies.
-  [<Literal>]
-  let mtpExecutorUri = "microsoft.testing.platform"
-
-  /// Maps a node of a Microsoft.Testing.Platform test tree onto the shape the clients consume.
-  /// The platform reports parent links and grouping nodes itself, so the result needs no pass
-  /// through `TestHierarchy.withInferredGroupings`.
-  let ofMtpNode
-    (projFilePath: string)
-    (targetFramework: string)
-    (node: Partas.TestingPlatform.Client.TestNodeUpdate)
-    : TestItem =
-    let idOfUid = idOf projFilePath targetFramework
-
-    let range (location: Partas.TestingPlatform.Client.SourceLocation) =
-      location.LineStart
-      |> Option.map (fun startLine ->
-        {
-          StartLine = startLine
-          EndLine = location.LineEnd |> Option.defaultValue startLine
-        })
-
-    let isLeaf = node.NodeType <> Some Partas.TestingPlatform.Client.NodeType.Group
-
-    {
-      Id = idOfUid node.Uid
-      ParentId =
-        node.ParentUid
-        |> Option.filter (String.IsNullOrEmpty >> not)
-        |> Option.map idOfUid
+        |> Option.map (TestId.group projFilePath targetFramework)
       IsLeaf = isLeaf
       FullName = node.DisplayName |> Option.defaultValue node.Uid
       DisplayName = node.DisplayName |> Option.defaultValue node.Uid
@@ -349,7 +306,7 @@ module TestHierarchy =
 
   let private groupingNode (template: TestItem) (fullName: string) =
     { template with
-        Id = TestItem.idOf template.ProjectFilePath template.TargetFramework fullName
+        Id = TestId.group template.ProjectFilePath template.TargetFramework fullName
         ParentId = None
         IsLeaf = false
         FullName = fullName
@@ -360,8 +317,8 @@ module TestHierarchy =
     }
 
   /// Returns the given tests plus a grouping node per name segment they share, each node
-  /// linked to its parent. A leaf without an id is given one derived from its name, and keeps
-  /// its own identity where a grouping name collides with it.
+  /// linked to its parent. Tests and groupings have ids of different kinds, so a test named like
+  /// a grouping sits beside it rather than replacing it.
   let withInferredGroupings (tests: TestItem list) : TestItem list =
     let parentOf (item: TestItem) =
       ancestorNames item.FullName
@@ -379,13 +336,10 @@ module TestHierarchy =
           leaf)
 
     let groupings =
-      leaves
+      tests
       |> List.collect (fun leaf -> ancestorNames leaf.FullName |> List.map (groupingNode leaf))
 
-    let leafIds = leaves |> List.map _.Id |> Set.ofList
-
-    leaves @ groupings
-    |> List.filter (fun node -> node.IsLeaf || not (leafIds.Contains node.Id))
+    tests @ groupings
     |> List.distinctBy _.Id
     |> List.map (fun node -> { node with ParentId = parentOf node })
 

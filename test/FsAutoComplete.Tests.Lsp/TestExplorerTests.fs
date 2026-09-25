@@ -304,6 +304,7 @@ let tests createServer =
                 LimitToProjects = None
                 TestCaseFilter = None
                 TestUids = None
+                TestIds = None
                 AttachDebugger = false
               }
 
@@ -358,6 +359,7 @@ let tests createServer =
                       LimitToProjects = None
                       TestCaseFilter = None
                       TestUids = None
+                      TestIds = None
                       AttachDebugger = true
                     }
                   )
@@ -403,6 +405,7 @@ let tests createServer =
                 LimitToProjects = None
                 TestCaseFilter = None
                 TestUids = None
+                TestIds = None
                 AttachDebugger = false
               }
 
@@ -437,6 +440,7 @@ let tests createServer =
                 LimitToProjects = None
                 TestCaseFilter = None
                 TestUids = Some [||]
+                TestIds = None
                 AttachDebugger = false
               }
 
@@ -474,6 +478,7 @@ let tests createServer =
                 LimitToProjects = None
                 TestCaseFilter = None
                 TestUids = Some [| selectedUid |]
+                TestIds = None
                 AttachDebugger = false
               }
 
@@ -510,6 +515,7 @@ let tests createServer =
                 LimitToProjects = None
                 TestCaseFilter = Some "FullyQualifiedName~My test"
                 TestUids = None
+                TestIds = None
                 AttachDebugger = false
               }
 
@@ -676,6 +682,7 @@ let tests createServer =
                  LimitToProjects = Some [ MixedWorkspace.vsTestProject ]
                  TestCaseFilter = None
                  TestUids = None
+                 TestIds = None
                  AttachDebugger = false
                }
 
@@ -707,6 +714,7 @@ let tests createServer =
                  LimitToProjects = None
                  TestCaseFilter = Some "FullyQualifiedName~My test"
                  TestUids = Some [||]
+                 TestIds = None
                  AttachDebugger = false
                }
 
@@ -744,6 +752,7 @@ let tests createServer =
                  LimitToProjects = Some [ MixedWorkspace.mtpProject ]
                  TestCaseFilter = None
                  TestUids = Some [| selectedUid |]
+                 TestIds = None
                  AttachDebugger = false
                }
 
@@ -772,6 +781,7 @@ let tests createServer =
                  LimitToProjects = None
                  TestCaseFilter = None
                  TestUids = None
+                 TestIds = None
                  AttachDebugger = false
                }
 
@@ -825,6 +835,7 @@ let tests createServer =
                 LimitToProjects = None
                 TestCaseFilter = None
                 TestUids = None
+                TestIds = None
                 AttachDebugger = false
               }
 
@@ -868,6 +879,7 @@ let tests createServer =
                     LimitToProjects = None
                     TestCaseFilter = None
                     TestUids = None
+                    TestIds = None
                     AttachDebugger = true
                   }
 
@@ -907,6 +919,7 @@ let tests createServer =
                   LimitToProjects = None
                   TestCaseFilter = Some "FullyQualifiedName~Tests.Expects environment variable"
                   TestUids = None
+                  TestIds = None
                   AttachDebugger = false
                 }
               )
@@ -944,6 +957,7 @@ let tests createServer =
                       ]
                   TestCaseFilter = None
                   TestUids = None
+                  TestIds = None
                   AttachDebugger = false
                 }
               )
@@ -979,6 +993,7 @@ let tests createServer =
                       ]
                   TestCaseFilter = None
                   TestUids = None
+                  TestIds = None
                   AttachDebugger = false
                 }
               )
@@ -1029,6 +1044,7 @@ let tests createServer =
                         ]
                     TestCaseFilter = None
                     TestUids = None
+                    TestIds = None
                     AttachDebugger = true
                   }
 

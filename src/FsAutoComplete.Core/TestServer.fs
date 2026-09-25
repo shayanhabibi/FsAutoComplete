@@ -323,17 +323,7 @@ module TestHierarchy =
     let parentOf (item: TestItem) =
       ancestorNames item.FullName
       |> List.tryLast
-      |> Option.map (TestItem.idOf item.ProjectFilePath item.TargetFramework)
-
-    let leaves =
-      tests
-      |> List.map (fun leaf ->
-        if String.IsNullOrEmpty leaf.Id then
-          { leaf with
-              Id = TestItem.idOf leaf.ProjectFilePath leaf.TargetFramework leaf.FullName
-          }
-        else
-          leaf)
+      |> Option.map (TestId.group item.ProjectFilePath item.TargetFramework)
 
     let groupings =
       tests

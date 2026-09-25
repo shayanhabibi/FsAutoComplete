@@ -228,7 +228,8 @@ let tests createServer =
         ]
       testList
         "Microsoft.Testing.Platform"
-        [ testCaseAsync "it should discover the tests of a testing platform project"
+        [
+          testCaseAsync "it should discover the tests of a testing platform project"
           <| async {
             let workspaceRoot = Path.Combine(__SOURCE_DIRECTORY__, "MtpSampleProjects")
 
@@ -237,7 +238,8 @@ let tests createServer =
                 workspaceRoot
                 { defaultConfigDto with
                     EnableTestingPlatform = Some true
-                    DotNetRoot = Some(Path.Combine(workspaceRoot, "missing-dotnet")) }
+                    DotNetRoot = Some(Path.Combine(workspaceRoot, "missing-dotnet"))
+                }
                 createServer
 
             do! waitForWorkspaceFinishedParsing event
@@ -288,7 +290,8 @@ let tests createServer =
                 workspaceRoot
                 { defaultConfigDto with
                     EnableTestingPlatform = Some true
-                    DotNetRoot = Some(Path.Combine(workspaceRoot, "missing-dotnet")) }
+                    DotNetRoot = Some(Path.Combine(workspaceRoot, "missing-dotnet"))
+                }
                 createServer
 
             do! waitForWorkspaceFinishedParsing event
@@ -297,10 +300,12 @@ let tests createServer =
             Workspace.build workspaceRoot
 
             let runRequest: TestRunRequest =
-              { LimitToProjects = None
+              {
+                LimitToProjects = None
                 TestCaseFilter = None
                 TestUids = None
-                AttachDebugger = false }
+                AttachDebugger = false
+              }
 
             let! res = server.TestRunTests(runRequest)
 
@@ -322,7 +327,8 @@ let tests createServer =
               serverInitialize
                 workspaceRoot
                 { defaultConfigDto with
-                    EnableTestingPlatform = Some true }
+                    EnableTestingPlatform = Some true
+                }
                 createServer
 
             do! waitForWorkspaceFinishedParsing event
@@ -348,10 +354,12 @@ let tests createServer =
               (fun () ->
                 Async.RunSynchronously(
                   server.TestRunTests(
-                    { LimitToProjects = None
+                    {
+                      LimitToProjects = None
                       TestCaseFilter = None
                       TestUids = None
-                      AttachDebugger = true }
+                      AttachDebugger = true
+                    }
                   )
                   |> Async.Ignore,
                   cancellationToken = tokenSource.Token
@@ -369,7 +377,8 @@ let tests createServer =
               serverInitialize
                 workspaceRoot
                 { defaultConfigDto with
-                    EnableTestingPlatform = Some true }
+                    EnableTestingPlatform = Some true
+                }
                 createServer
 
             do! waitForWorkspaceFinishedParsing event
@@ -390,10 +399,12 @@ let tests createServer =
                   progress.TestLogs |> Array.iter (fun log -> logs.Add log.Message))
 
             let runRequest: TestRunRequest =
-              { LimitToProjects = None
+              {
+                LimitToProjects = None
                 TestCaseFilter = None
                 TestUids = None
-                AttachDebugger = false }
+                AttachDebugger = false
+              }
 
             let! _ = server.TestRunTests(runRequest)
 
@@ -413,7 +424,8 @@ let tests createServer =
               serverInitialize
                 workspaceRoot
                 { defaultConfigDto with
-                    EnableTestingPlatform = Some true }
+                    EnableTestingPlatform = Some true
+                }
                 createServer
 
             do! waitForWorkspaceFinishedParsing event
@@ -421,10 +433,12 @@ let tests createServer =
             Workspace.build workspaceRoot
 
             let runRequest: TestRunRequest =
-              { LimitToProjects = None
+              {
+                LimitToProjects = None
                 TestCaseFilter = None
                 TestUids = Some [||]
-                AttachDebugger = false }
+                AttachDebugger = false
+              }
 
             let! res = server.TestRunTests(runRequest)
             Expect.isEmpty (TestRunResult.tryUnwrapTestRunResult res) "no tests were selected"
@@ -438,7 +452,8 @@ let tests createServer =
               serverInitialize
                 workspaceRoot
                 { defaultConfigDto with
-                    EnableTestingPlatform = Some true }
+                    EnableTestingPlatform = Some true
+                }
                 createServer
 
             do! waitForWorkspaceFinishedParsing event
@@ -455,10 +470,12 @@ let tests createServer =
               |> Option.get
 
             let runRequest: TestRunRequest =
-              { LimitToProjects = None
+              {
+                LimitToProjects = None
                 TestCaseFilter = None
                 TestUids = Some [| selectedUid |]
-                AttachDebugger = false }
+                AttachDebugger = false
+              }
 
             let! res = server.TestRunTests(runRequest)
 
@@ -480,7 +497,8 @@ let tests createServer =
               serverInitialize
                 workspaceRoot
                 { defaultConfigDto with
-                    EnableTestingPlatform = Some true }
+                    EnableTestingPlatform = Some true
+                }
                 createServer
 
             do! waitForWorkspaceFinishedParsing event
@@ -488,14 +506,17 @@ let tests createServer =
             Workspace.build workspaceRoot
 
             let runRequest: TestRunRequest =
-              { LimitToProjects = None
+              {
+                LimitToProjects = None
                 TestCaseFilter = Some "FullyQualifiedName~My test"
                 TestUids = None
-                AttachDebugger = false }
+                AttachDebugger = false
+              }
 
             let! res = server.TestRunTests(runRequest)
             Expect.isError res "a VSTest expression cannot silently select all MTP tests"
-          } ]
+          }
+        ]
       testList
         "Mixed VSTest and Microsoft.Testing.Platform workspace"
         (let initializeMixedServerWith (config: FSharpConfigDto) =
@@ -506,7 +527,8 @@ let tests createServer =
               serverInitialize
                 MixedWorkspace.root
                 { config with
-                    EnableTestingPlatform = Some true }
+                    EnableTestingPlatform = Some true
+                }
                 createServer
 
             do! waitForWorkspaceFinishedParsing event
@@ -519,7 +541,8 @@ let tests createServer =
          let initializeMixedServerWithoutVsTest () =
            initializeMixedServerWith
              { defaultConfigDto with
-                 DotNetRoot = Some(Path.Combine(MixedWorkspace.root, "missing-dotnet")) }
+                 DotNetRoot = Some(Path.Combine(MixedWorkspace.root, "missing-dotnet"))
+             }
 
          /// Every test item a run reported, whether as a result or as an active test.
          let collectRunProgress (event: ClientEvents) =
@@ -565,7 +588,8 @@ let tests createServer =
 
            Expect.isEmpty strays message
 
-         [ testCaseAsync "discovery reports both platforms' tests, each under its own project, with distinct ids"
+         [
+           testCaseAsync "discovery reports both platforms' tests, each under its own project, with distinct ids"
            <| async {
              let! server, _ = initializeMixedServer ()
              use server = server
@@ -648,10 +672,12 @@ let tests createServer =
              use mtpLaunches = new ProcessLaunchWatch(MixedWorkspace.mtpProcessName)
 
              let runRequest: TestRunRequest =
-               { LimitToProjects = Some [ MixedWorkspace.vsTestProject ]
+               {
+                 LimitToProjects = Some [ MixedWorkspace.vsTestProject ]
                  TestCaseFilter = None
                  TestUids = None
-                 AttachDebugger = false }
+                 AttachDebugger = false
+               }
 
              let! res = server.TestRunTests(runRequest)
              let results = TestRunResult.tryUnwrapTestRunResult res
@@ -677,10 +703,12 @@ let tests createServer =
              // The shape a client sends for a selection of VSTest tests alone: a filter for
              // VSTest and an explicitly empty uid set for the platform.
              let runRequest: TestRunRequest =
-               { LimitToProjects = None
+               {
+                 LimitToProjects = None
                  TestCaseFilter = Some "FullyQualifiedName~My test"
                  TestUids = Some [||]
-                 AttachDebugger = false }
+                 AttachDebugger = false
+               }
 
              let! res = server.TestRunTests(runRequest)
              let results = TestRunResult.tryUnwrapTestRunResult res
@@ -712,10 +740,12 @@ let tests createServer =
              use _ = subscription
 
              let runRequest: TestRunRequest =
-               { LimitToProjects = Some [ MixedWorkspace.mtpProject ]
+               {
+                 LimitToProjects = Some [ MixedWorkspace.mtpProject ]
                  TestCaseFilter = None
                  TestUids = Some [| selectedUid |]
-                 AttachDebugger = false }
+                 AttachDebugger = false
+               }
 
              let! res = server.TestRunTests(runRequest)
              let results = TestRunResult.tryUnwrapTestRunResult res
@@ -738,10 +768,12 @@ let tests createServer =
              use mtpLaunches = new ProcessLaunchWatch(MixedWorkspace.mtpProcessName)
 
              let runRequest: TestRunRequest =
-               { LimitToProjects = None
+               {
+                 LimitToProjects = None
                  TestCaseFilter = None
                  TestUids = None
-                 AttachDebugger = false }
+                 AttachDebugger = false
+               }
 
              let! res = server.TestRunTests(runRequest)
              let results = TestRunResult.tryUnwrapTestRunResult res
@@ -772,7 +804,8 @@ let tests createServer =
              Expect.hasLength reportedProjects 2 "progress arrived from both projects"
              // Shows the watch the other runs rely on can see the application start at all.
              Expect.isTrue mtpLaunches.Launched "the testing platform application was launched"
-           } ])
+           }
+         ])
       testList
         "RunTests"
         [
@@ -834,6 +867,7 @@ let tests createServer =
                   {
                     LimitToProjects = None
                     TestCaseFilter = None
+                    TestUids = None
                     AttachDebugger = true
                   }
 
@@ -872,6 +906,7 @@ let tests createServer =
                 {
                   LimitToProjects = None
                   TestCaseFilter = Some "FullyQualifiedName~Tests.Expects environment variable"
+                  TestUids = None
                   AttachDebugger = false
                 }
               )
@@ -908,6 +943,7 @@ let tests createServer =
                         Path.Combine(__SOURCE_DIRECTORY__, "SampleTestProjects", "Nope", "Nope.fsproj")
                       ]
                   TestCaseFilter = None
+                  TestUids = None
                   AttachDebugger = false
                 }
               )
@@ -942,6 +978,7 @@ let tests createServer =
                         )
                       ]
                   TestCaseFilter = None
+                  TestUids = None
                   AttachDebugger = false
                 }
               )
@@ -991,6 +1028,7 @@ let tests createServer =
                           )
                         ]
                     TestCaseFilter = None
+                    TestUids = None
                     AttachDebugger = true
                   }
 

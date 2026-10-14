@@ -524,9 +524,17 @@ type AdaptiveState
 
 
       let res =
-        match tryGetTestDetector proj with
-        | Some getTests -> getTests parseResults.ParseTree
-        | None -> []
+        if proj.OtherOptions |> Seq.exists (fun o -> o.Contains "Expecto.dll") then
+          TestAdapter.getExpectoTests parseResults.ParseTree
+        elif proj.OtherOptions |> Seq.exists (fun o -> o.Contains "nunit.framework.dll") then
+          TestAdapter.getNUnitTest parseResults.ParseTree
+        elif
+          proj.OtherOptions
+          |> Seq.exists (fun o -> o.Contains "xunit.assert.dll" || o.Contains "xunit.v3.assert.dll")
+        then
+          TestAdapter.getXUnitTest parseResults.ParseTree
+        else
+          []
 
       logger.info (Log.setMessageI $"Test Detection of {parseResults.FileName:file} - {res:res}")
 
@@ -3419,12 +3427,18 @@ type AdaptiveState
         let ids = unresolved |> List.map TestServer.TestId.format |> String.concat ", "
 
         notify
-          { TestLogs =
-              [| { Level = "Warning"
-                   Message =
-                     $"No result was reported for these test ids; the tests may have changed since discovery: {ids}" } |]
+          {
+            TestLogs =
+              [|
+                {
+                  Level = "Warning"
+                  Message =
+                    $"No result was reported for these test ids; the tests may have changed since discovery: {ids}"
+                }
+              |]
             TestResults = [||]
-            ActiveTests = [||] }
+            ActiveTests = [||]
+          }
 
       let resultDtos =
         (testResults |> tryTestResultsToDTOs) @ (mtpNodes |> mtpNodesToDTOs |> snd)

@@ -61,7 +61,9 @@ let tests =
       <| async {
         let! results = runAll ()
         let printed = byName "Tests.Writes to stdout" results
-        let actual = TestResult.ofMtpNode "Mtp.XUnit.fsproj" "net8.0" printed
+
+        let actual =
+          TestResult.ofMtpNode (fun _ -> None) "Mtp.XUnit.fsproj" "net8.0" printed
 
         Expect.stringContains
           (actual.AdditionalOutput |> Option.defaultValue "")

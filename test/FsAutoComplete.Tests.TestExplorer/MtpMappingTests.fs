@@ -629,6 +629,29 @@ let mtpHierarchyTests =
             ]
 
         Expect.equal (actual |> List.map _.FullName) [ "self"; "b.a"; "a.b"; "a.b.c" ] "each ancestor is named once"
+      testCase "a test with an explicit parent id still constructs a fullname from the hierarchy"
+      <| fun _ ->
+        let parent =
+          { node (System.Guid.NewGuid().ToString()) with
+              DisplayName = Some(System.Guid.NewGuid().ToString())
+          }
+
+        let child =
+          { node (System.Guid.NewGuid().ToString()) with
+              DisplayName = Some(System.Guid.NewGuid().ToString())
+              ParentUid = Some parent.Uid
+          }
+
+        let reported = [ parent; child ]
+        let mappedItems = TestHierarchy.ofMtpNodes project framework reported
+        let actual = mappedItems |> List.filter _.IsRunnable |> List.map _.FullName
+
+        let expected = [ $"{parent.DisplayName}.{child.DisplayName}" ]
+
+        Expect.equal
+          actual
+          expected
+          "full name should be constructed from the hierarchy even if explicit parents are set"
     ]
 
 [<Tests>]

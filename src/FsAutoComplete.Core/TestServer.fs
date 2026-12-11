@@ -296,9 +296,68 @@ module TestItem =
       | Some _ -> None
       | None -> tryGetTypeName node
 
+  type ParentNodeInfo = { FsacId: string; FullName: string }
+
+  module ParentNodeInfo =
+    let createLookupByMtpId
+      projFilePath
+      targetFramework
+      (updates: FsAutoComplete.TestingPlatform.Client.TestNodeUpdate seq)
+      =
+      let updatesById = updates |> Seq.map (fun u -> u.Uid, u) |> Map
+      let mutable parentInfoByMtpId = Map<string, ParentNodeInfo>[]
+
+      // NOTE: Working from the bottom up because it's possible (but unexpected) that we could have tests who's parent isn't present
+      let rec toParentNodeInfo (visited: string Set) (update: FsAutoComplete.TestingPlatform.Client.TestNodeUpdate) =
+        let visited = visited |> Set.add update.Uid
+        let fsacId = TestId.ofMtpNode projFilePath targetFramework update
+        let displayName = update.DisplayName |> Option.defaultValue update.Uid
+
+        let mapped =
+          match update.ParentUid with
+          | None ->
+            {
+              FsacId = fsacId
+              FullName = displayName
+            }
+          | Some parentId ->
+            let maybeParentInfo =
+              parentInfoByMtpId
+              |> Map.tryFind parentId
+              |> Option.orElseWith (fun () ->
+                if not <| visited.Contains(parentId) then
+                  updatesById |> Map.tryFind parentId |> Option.map (toParentNodeInfo visited)
+                else
+                  // Cycle detected, break infinite loop
+                  None)
+
+            match maybeParentInfo with
+            | Some parentInfo ->
+              {
+                FsacId = fsacId
+                FullName = $"{parentInfo.FullName}.{displayName}"
+              }
+            | None ->
+              // The node had a parent id, but the parent couldn't be found.
+              // We don't expect this to happen.
+              {
+                FsacId = fsacId
+                FullName = displayName
+              }
+
+        parentInfoByMtpId <- parentInfoByMtpId |> Map.add update.Uid mapped
+        mapped
+
+      for update in updates do
+        toParentNodeInfo Set.empty update |> ignore
+
+      parentInfoByMtpId
+
+
+
   /// Maps a node, linking a parent the platform reported through the given lookup.
   let ofMtpNodeWithParent
-    (parentIdOf: string -> string)
+    (getParentInfo: string -> ParentNodeInfo option)
     (projFilePath: string)
     (targetFramework: string)
     (node: FsAutoComplete.TestingPlatform.Client.TestNodeUpdate)
@@ -316,25 +375,40 @@ module TestItem =
 
     let displayName = node.DisplayName |> Option.defaultValue node.Uid
 
-    // MSTest displays a test by its method name alone, where xUnit displays the name of its type
-    // too, so a display name is qualified by the test's type unless it already is.
+    let maybeParentInfo =
+      TestNodeUpdate.nonEmptyParentUid node |> Option.bind getParentInfo
+
     let fullName =
-      match TestNodeUpdate.tryGetTypeName node with
-      | Some typeName ->
-        if displayName.StartsWith($"{typeName}.", StringComparison.Ordinal) then
-          displayName
-        else
-          $"{typeName}.{displayName}"
-      | None -> displayName
+      // MSTest displays a test by its method name alone, where xUnit displays the name of its type
+      // too, so a display name is qualified by the test's type unless it already is.
+      match maybeParentInfo with
+      | Some parentInfo -> $"{parentInfo.FullName}.{displayName}"
+      | None ->
+        match TestNodeUpdate.tryGetTypeName node with
+        | Some typeName ->
+          if displayName.StartsWith($"{typeName}.", StringComparison.Ordinal) then
+            displayName
+          else
+            $"{typeName}.{displayName}"
+        | None -> displayName
+
 
     {
       Id = TestId.ofMtpNode projFilePath targetFramework node
       ParentId =
-        match TestNodeUpdate.nonEmptyParentUid node with
-        | Some parentUid -> Some(parentIdOf parentUid)
-        | None ->
+        maybeParentInfo
+        |> Option.map _.FsacId
+        |> Option.orElse (
+          // Node has a parent, but it wasn't found
+          node
+          |> TestNodeUpdate.nonEmptyParentUid
+          |> Option.map (TestId.group projFilePath targetFramework)
+        )
+        |> Option.orElse (
+          // No explict parent, so group by type name
           TestNodeUpdate.mtpTypeGrouping node
           |> Option.map (TestId.group projFilePath targetFramework)
+        )
       IsRunnable = isRunnable
       FullName = fullName
       DisplayName = displayName
@@ -344,14 +418,6 @@ module TestItem =
       CodeFilePath = node.Location |> Option.map _.File
       CodeLocationRange = node.Location |> Option.bind range
     }
-
-  /// Maps a node of a Microsoft.Testing.Platform test tree onto the shape the clients consume.
-  /// The node hangs off the parent the platform reported, or else the type the platform names for
-  /// it; its name is never broken down. A reported parent is not in sight, so it is taken to be a
-  /// grouping; `TestHierarchy.ofMtpNodes` links a parent that is reported alongside by its own id,
-  /// and qualifies the full name of a node without a type by that parent's.
-  let ofMtpNode (projFilePath: string) (targetFramework: string) node =
-    ofMtpNodeWithParent (TestId.group projFilePath targetFramework) projFilePath targetFramework node
 
   let tryTestCaseToDTO
     (projectLookup: string -> Ionide.ProjInfo.Types.ProjectOptions option)
@@ -441,37 +507,14 @@ module TestHierarchy =
     (targetFramework: string)
     (nodes: FsAutoComplete.TestingPlatform.Client.TestNodeUpdate list)
     : TestItem list =
-    let byUid = nodes |> List.map (fun node -> node.Uid, node) |> Map.ofList
 
-    let parentIdOf uid =
-      match byUid.TryFind uid with
-      | Some parent -> TestId.ofMtpNode projFilePath targetFramework parent
-      | None -> TestId.group projFilePath targetFramework uid
-
-    let toItem = TestItem.ofMtpNodeWithParent parentIdOf projFilePath targetFramework
-
-    /// `visited` holds the uids already in the name, so a cycle of parents ends.
-    let rec fullNameOf visited (node: FsAutoComplete.TestingPlatform.Client.TestNodeUpdate) =
-      let item = toItem node
-
-      let qualifyingParent =
-        match TestItem.TestNodeUpdate.tryGetTypeName node with
-        | Some _ -> None
-        | None ->
-          TestItem.TestNodeUpdate.nonEmptyParentUid node
-          |> Option.bind byUid.TryFind
-          |> Option.filter (fun parent -> not (Set.contains parent.Uid visited))
-
-      match qualifyingParent with
-      | Some parent -> $"{fullNameOf (Set.add parent.Uid visited) parent}.{item.DisplayName}"
-      | None -> item.FullName
+    let parentInfoLookup =
+      nodes
+      |> TestItem.ParentNodeInfo.createLookupByMtpId projFilePath targetFramework
 
     let itemsFromExplicitNodes =
       nodes
-      |> List.map (fun node ->
-        { toItem node with
-            FullName = fullNameOf (Set.singleton node.Uid) node
-        })
+      |> List.map (TestItem.ofMtpNodeWithParent parentInfoLookup.TryFind projFilePath targetFramework)
 
     let groupsInferredFromTypeInfo =
       nodes
@@ -595,6 +638,7 @@ module TestResult =
   /// result as a further update to the node that was discovered, so the test it belongs to is the
   /// node itself.
   let ofMtpNode
+    (getParentInfo: string -> TestItem.ParentNodeInfo option)
     (projFilePath: string)
     (targetFramework: string)
     (node: FsAutoComplete.TestingPlatform.Client.TestNodeUpdate)
@@ -612,5 +656,5 @@ module TestResult =
       ErrorStackTrace = node.Error |> Option.bind _.StackTrace
       AdditionalOutput = output
       Duration = node.Duration |> Option.defaultValue TimeSpan.Zero
-      TestItem = TestItem.ofMtpNode projFilePath targetFramework node
+      TestItem = TestItem.ofMtpNodeWithParent getParentInfo projFilePath targetFramework node
     }

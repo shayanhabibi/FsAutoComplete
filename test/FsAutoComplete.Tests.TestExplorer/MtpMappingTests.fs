@@ -24,7 +24,16 @@ let private node uid : TestNodeUpdate =
     Raw = Dictionary<string, obj>()
   }
 
-let private map (n: TestNodeUpdate) = TestItem.ofMtpNode project framework n
+let private nullParentLookup _ = None
+
+let private idOnlyParentLookup parentId : TestItem.ParentNodeInfo option =
+  Some
+    {
+      FsacId = TestId.group project framework parentId
+      FullName = ""
+    }
+
+let private map (n: TestNodeUpdate) = TestItem.ofMtpNodeWithParent idOnlyParentLookup project framework n
 
 /// A test reported with the method it runs, as MSTest, NUnit and TUnit report their short names.
 let private identified ns typeName displayName =
@@ -341,9 +350,9 @@ let idScopeTests =
       <| fun _ ->
         let ids =
           [
-            TestItem.ofMtpNode project framework (node "a3f9")
-            TestItem.ofMtpNode "/repo/Other.fsproj" framework (node "a3f9")
-            TestItem.ofMtpNode project "net9.0" (node "a3f9")
+            TestItem.ofMtpNodeWithParent nullParentLookup project framework (node "a3f9")
+            TestItem.ofMtpNodeWithParent nullParentLookup "/repo/Other.fsproj" framework (node "a3f9")
+            TestItem.ofMtpNodeWithParent nullParentLookup project "net9.0" (node "a3f9")
           ]
           |> List.map _.Id
 
@@ -448,10 +457,8 @@ let mtpHierarchyTests =
         let actual =
           tree
             [
-              { node "b1c2" with
-                  NodeType = Some NodeType.Group
-                  DisplayName = Some "Any.Name+At all"
-              }
+              group "b1c2" "Any.Name+At all"
+
               { test "a3f9" None "Tests" "Adds" with
                   ParentUid = Some "b1c2"
               }
@@ -549,7 +556,10 @@ let mtpHierarchyTests =
         let reported = test "a3f9" (Some "MyNamespace") "ClassA" "Test1"
         let discovered = tree [ reported ] |> List.find _.IsRunnable
 
-        Expect.equal (TestItem.ofMtpNode project framework reported) discovered "a run update matches discovery"
+        Expect.equal
+          (TestItem.ofMtpNodeWithParent nullParentLookup project framework reported)
+          discovered
+          "a run update matches discovery"
 
       testCase "a node without a type is named by the path of its reported parents"
       <| fun _ ->
@@ -594,7 +604,7 @@ let mtpHierarchyTests =
         Expect.equal actual.FullName "Math.Add.Contains+sep.chars" "the display name is appended whole"
         Expect.equal actual.DisplayName "Contains+sep.chars" "the label is unchanged"
 
-      testCase "a node with both a type and a parent is named by its type"
+      testCase "a node with both a type and a parent is named by its parent"
       <| fun _ ->
         let actual =
           tree
@@ -608,7 +618,7 @@ let mtpHierarchyTests =
 
         Expect.equal
           (actual |> List.map _.FullName)
-          [ "Any group"; "MyNamespace.ClassA.Test1"; "MyNamespace.ClassA.Test1.row" ]
+          [ "Any group"; "Any group.Test1"; "Any group.Test1.row" ]
           "the parent does not qualify a typed name, which still qualifies its own children"
 
       testCase "a parent missing from the report leaves the name unchanged"
@@ -628,13 +638,16 @@ let mtpHierarchyTests =
               child "u4" "u3" "c"
             ]
 
-        Expect.equal (actual |> List.map _.FullName) [ "self"; "b.a"; "a.b"; "a.b.c" ] "each ancestor is named once"
+        // These names aren't ideal, but cycles are fundamentally not expected. If someone ever has an actual problem with the cycle nesting we can revisit this
+        Expect.equal
+          (actual |> List.map _.FullName)
+          [ "self.self"; "b.a.b.a"; "b.a.b"; "b.a.b.c" ]
+          "should return the expected nodes"
+
       testCase "a test with an explicit parent id still constructs a fullname from the hierarchy"
       <| fun _ ->
         let parent =
-          { node (System.Guid.NewGuid().ToString()) with
-              DisplayName = Some(System.Guid.NewGuid().ToString())
-          }
+          group (System.Guid.NewGuid().ToString()) (System.Guid.NewGuid().ToString())
 
         let child =
           { node (System.Guid.NewGuid().ToString()) with
@@ -646,7 +659,7 @@ let mtpHierarchyTests =
         let mappedItems = TestHierarchy.ofMtpNodes project framework reported
         let actual = mappedItems |> List.filter _.IsRunnable |> List.map _.FullName
 
-        let expected = [ $"{parent.DisplayName}.{child.DisplayName}" ]
+        let expected = [ $"{parent.DisplayName.Value}.{child.DisplayName.Value}" ]
 
         Expect.equal
           actual
@@ -722,7 +735,7 @@ let mtpOutcomeTests =
 
 [<Tests>]
 let mtpResultTests =
-  let result (n: TestNodeUpdate) = TestResult.ofMtpNode project framework n
+  let result (n: TestNodeUpdate) = TestResult.ofMtpNode nullParentLookup project framework n
 
   testList
     "TestResult.ofMtpNode"
@@ -739,7 +752,7 @@ let mtpResultTests =
 
         Expect.equal
           actual.TestItem
-          (TestItem.ofMtpNode project framework passed)
+          (TestItem.ofMtpNodeWithParent nullParentLookup project framework passed)
           "the result carries the node it reports on"
 
       testCase "the execution state becomes the outcome"

@@ -3205,7 +3205,7 @@ type AdaptiveState
       let projectsByBinaryPath =
         testProjects |> Seq.map (fun p -> p.TargetPath, p) |> Map.ofSeq
 
-      let tryTestResultsToDTOs testCases =
+      let tryVSTestResultsToDTOs testCases =
         let tryTestResultToDTO
           (projectLookup: Map<string, Types.ProjectOptions>)
           (testResult: Microsoft.VisualStudio.TestPlatform.ObjectModel.TestResult)
@@ -3225,13 +3225,13 @@ type AdaptiveState
       let notify (dto: TestRunProgress) =
         Async.RunSynchronously(async { do! lspClient.NotifyTestRunUpdate(dto) }, cancellationToken = tokenSource.Token)
 
-      let onTestRunProgress (runUpdate: TestServer.VSTestWrapper.TestRunUpdate) =
+      let onVSTestRunProgress (runUpdate: TestServer.VSTestWrapper.TestRunUpdate) =
         let dto =
           match runUpdate with
           | TestServer.VSTestWrapper.TestRunUpdate.Progress progress ->
             {
               TestLogs = [||]
-              TestResults = progress.NewTestResults |> List.ofSeq |> tryTestResultsToDTOs |> Array.ofSeq
+              TestResults = progress.NewTestResults |> List.ofSeq |> tryVSTestResultsToDTOs |> Array.ofSeq
               ActiveTests =
                 progress.ActiveTests
                 |> Seq.choose (TestServer.TestItem.tryTestCaseToDTO projectsByBinaryPath.TryFind)
@@ -3275,27 +3275,38 @@ type AdaptiveState
       /// A test is reported as it starts and again with its outcome. The first report is the test
       /// becoming active, the second its result.
       let mtpNodesToDTOs (nodes: TestServer.MtpWrapper.RunNode list) =
-        let ofNode select =
+        let mapPerProject (project: Types.ProjectOptions, mtpUpdates: TestingPlatform.Client.TestNodeUpdate list) =
+          let parentInfoLookup =
+            TestServer.TestItem.ParentNodeInfo.createLookupByMtpId
+              project.ProjectFileName
+              project.TargetFramework
+              mtpUpdates
+
+          let toTestItem =
+            TestServer.TestItem.ofMtpNodeWithParent
+              parentInfoLookup.TryFind
+              project.ProjectFileName
+              project.TargetFramework
+
+          let toTestResult =
+            TestServer.TestResult.ofMtpNode parentInfoLookup.TryFind project.ProjectFileName project.TargetFramework
+
+          let active, finished = mtpUpdates |> List.partition isRunning
+          (active |> List.map toTestItem, finished |> List.map toTestResult)
+
+        let updatesByProject =
           nodes
-          |> List.choose (fun (application, node) ->
-            mtpProjectsByBinaryPath.TryFind application
-            |> Option.bind (fun project -> select project node))
+          |> List.groupBy fst
+          |> List.choose (fun (testAssembly, mtpRunNodes) ->
+            mtpProjectsByBinaryPath.TryFind testAssembly
+            |> Option.map (fun proj -> (proj, mtpRunNodes |> List.map snd)))
 
-        let active =
-          ofNode (fun project node ->
-            if isRunning node then
-              Some(TestServer.TestItem.ofMtpNode project.ProjectFileName project.TargetFramework node)
-            else
-              None)
+        let mappedByProject = updatesByProject |> List.map mapPerProject
 
-        let results =
-          ofNode (fun project node ->
-            if isRunning node then
-              None
-            else
-              Some(TestServer.TestResult.ofMtpNode project.ProjectFileName project.TargetFramework node))
+        let activeAll, finishedAll =
+          mappedByProject |> List.collect fst, mappedByProject |> List.collect snd
 
-        active, results
+        activeAll, finishedAll
 
       let onMtpRunProgress (runUpdate: TestServer.MtpWrapper.TestRunUpdate) =
         let dto =
@@ -3340,7 +3351,7 @@ type AdaptiveState
             let! results =
               TestServer.VSTestWrapper.runTestsAsync
                 vstestBinary.FullName
-                onTestRunProgress
+                onVSTestRunProgress
                 onAttachDebugger
                 sources
                 testCaseFilter
@@ -3373,7 +3384,7 @@ type AdaptiveState
             let! results =
               TestServer.VSTestWrapper.runTestCasesAsync
                 vstestBinary.FullName
-                onTestRunProgress
+                onVSTestRunProgress
                 onAttachDebugger
                 selected
                 shouldDebug
@@ -3433,7 +3444,7 @@ type AdaptiveState
           }
 
       let resultDtos =
-        (testResults |> tryTestResultsToDTOs) @ (mtpNodes |> mtpNodesToDTOs |> snd)
+        (testResults |> tryVSTestResultsToDTOs) @ (mtpNodes |> mtpNodesToDTOs |> snd)
 
       return resultDtos
     }

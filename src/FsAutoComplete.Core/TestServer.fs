@@ -348,7 +348,8 @@ module TestItem =
   /// Maps a node of a Microsoft.Testing.Platform test tree onto the shape the clients consume.
   /// The node hangs off the parent the platform reported, or else the type the platform names for
   /// it; its name is never broken down. A reported parent is not in sight, so it is taken to be a
-  /// grouping; `TestHierarchy.ofMtpNodes` links a parent that is reported alongside by its own id.
+  /// grouping; `TestHierarchy.ofMtpNodes` links a parent that is reported alongside by its own id,
+  /// and qualifies the full name of a node without a type by that parent's.
   let ofMtpNode (projFilePath: string) (targetFramework: string) node =
     ofMtpNodeWithParent (TestId.group projFilePath targetFramework) projFilePath targetFramework node
 
@@ -433,6 +434,8 @@ module TestHierarchy =
   /// platform gave it, linked by the id that parent was issued. A test reported without one hangs
   /// off the type the platform names for it, and a grouping is added per type and enclosing
   /// namespace. Test names are not broken down, so one holding `.` or `+` stays one test.
+  /// A node the platform names no type for is qualified by the full name of its reported parent,
+  /// as long as that parent is among the nodes.
   let ofMtpNodes
     (projFilePath: string)
     (targetFramework: string)
@@ -445,9 +448,30 @@ module TestHierarchy =
       | Some parent -> TestId.ofMtpNode projFilePath targetFramework parent
       | None -> TestId.group projFilePath targetFramework uid
 
+    let toItem = TestItem.ofMtpNodeWithParent parentIdOf projFilePath targetFramework
+
+    /// `visited` holds the uids already in the name, so a cycle of parents ends.
+    let rec fullNameOf visited (node: FsAutoComplete.TestingPlatform.Client.TestNodeUpdate) =
+      let item = toItem node
+
+      let qualifyingParent =
+        match TestItem.TestNodeUpdate.tryGetTypeName node with
+        | Some _ -> None
+        | None ->
+          TestItem.TestNodeUpdate.nonEmptyParentUid node
+          |> Option.bind byUid.TryFind
+          |> Option.filter (fun parent -> not (Set.contains parent.Uid visited))
+
+      match qualifyingParent with
+      | Some parent -> $"{fullNameOf (Set.add parent.Uid visited) parent}.{item.DisplayName}"
+      | None -> item.FullName
+
     let itemsFromExplicitNodes =
       nodes
-      |> List.map (TestItem.ofMtpNodeWithParent parentIdOf projFilePath targetFramework)
+      |> List.map (fun node ->
+        { toItem node with
+            FullName = fullNameOf (Set.singleton node.Uid) node
+        })
 
     let groupsInferredFromTypeInfo =
       nodes

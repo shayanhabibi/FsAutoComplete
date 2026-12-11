@@ -419,6 +419,18 @@ let mtpHierarchyTests =
             }
     }
 
+  let group uid displayName =
+    { node uid with
+        NodeType = Some NodeType.Group
+        DisplayName = Some displayName
+    }
+
+  let child uid parentUid displayName =
+    { node uid with
+        DisplayName = Some displayName
+        ParentUid = Some parentUid
+    }
+
   let tree nodes = TestHierarchy.ofMtpNodes project framework nodes
 
   let parentNameOf (items: TestItem list) (item: TestItem) =
@@ -538,6 +550,85 @@ let mtpHierarchyTests =
         let discovered = tree [ reported ] |> List.find _.IsRunnable
 
         Expect.equal (TestItem.ofMtpNode project framework reported) discovered "a run update matches discovery"
+
+      testCase "a node without a type is named by the path of its reported parents"
+      <| fun _ ->
+        // The child comes first: the order of the report does not matter.
+        let actual =
+          tree
+            [
+              child "u3" "u2" "small"
+              group "u1" "Math"
+              { child "u2" "u1" "Add" with
+                  NodeType = Some NodeType.Group
+              }
+            ]
+
+        Expect.equal
+          (actual |> List.map (fun item -> item.FullName, item.DisplayName))
+          [ "Math.Add.small", "small"; "Math", "Math"; "Math.Add", "Add" ]
+          "each name is qualified by its parent's and each label is unchanged"
+
+      testCase "tests of one name under two parents have different full names"
+      <| fun _ ->
+        let actual =
+          tree
+            [
+              group "u1" "Add"
+              group "u2" "Subtract"
+              child "u3" "u1" "small"
+              child "u4" "u2" "small"
+            ]
+
+        Expect.equal
+          (actual |> List.filter _.IsRunnable |> List.map _.FullName)
+          [ "Add.small"; "Subtract.small" ]
+          "each parent's test has its own name"
+
+      testCase "separators in a display name are kept when its parent qualifies it"
+      <| fun _ ->
+        let actual =
+          tree [ group "u1" "Math.Add"; child "u2" "u1" "Contains+sep.chars" ]
+          |> List.find _.IsRunnable
+
+        Expect.equal actual.FullName "Math.Add.Contains+sep.chars" "the display name is appended whole"
+        Expect.equal actual.DisplayName "Contains+sep.chars" "the label is unchanged"
+
+      testCase "a node with both a type and a parent is named by its type"
+      <| fun _ ->
+        let actual =
+          tree
+            [
+              group "u1" "Any group"
+              { test "u2" (Some "MyNamespace") "ClassA" "Test1" with
+                  ParentUid = Some "u1"
+              }
+              child "u3" "u2" "row"
+            ]
+
+        Expect.equal
+          (actual |> List.map _.FullName)
+          [ "Any group"; "MyNamespace.ClassA.Test1"; "MyNamespace.ClassA.Test1.row" ]
+          "the parent does not qualify a typed name, which still qualifies its own children"
+
+      testCase "a parent missing from the report leaves the name unchanged"
+      <| fun _ ->
+        let actual = tree [ child "u2" "u1" "small" ]
+
+        Expect.equal (actual |> List.map _.FullName) [ "small" ] "an unknown parent has no name to add"
+
+      testCase "a cycle of parents ends"
+      <| fun _ ->
+        let actual =
+          tree
+            [
+              child "u1" "u1" "self"
+              child "u2" "u3" "a"
+              child "u3" "u2" "b"
+              child "u4" "u3" "c"
+            ]
+
+        Expect.equal (actual |> List.map _.FullName) [ "self"; "b.a"; "a.b"; "a.b.c" ] "each ancestor is named once"
     ]
 
 [<Tests>]
